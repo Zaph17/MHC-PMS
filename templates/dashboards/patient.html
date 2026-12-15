@@ -1,51 +1,232 @@
 {% extends "base.html" %}
 
-{% block title %}Patient Dashboard - MHC-PMS{% endblock %}
+{% block title %}My Records - MHC-PMS{% endblock %}
 
 {% block content %}
-<div class="card shadow-sm mb-4">
-    <div class="card-body">
-        <span class="badge bg-primary mb-2">Patient Portal</span>
-        <h1 class="h3 mb-1">Welcome, {{ session.get("user_name") }}</h1>
-        <p class="text-muted mb-0">
-            You are logged in as a <strong>Patient</strong>
-            {% if session.get("patient_id") %}
-                (Patient ID: #{{ session.get("patient_id") }})
-            {% endif %}.
-        </p>
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <div>
+        <span class="badge bg-primary mb-1">Patient Portal (Read-Only)</span>
+        <h1 class="h3 mb-0">My Records</h1>
     </div>
 </div>
 
-<div class="row g-3">
-    <div class="col-md-4">
-        <div class="card shadow-sm h-100">
-            <div class="card-body">
-                <h2 class="h5">My Appointments</h2>
-                <p class="text-muted small mb-0">
-                    Check your upcoming and past clinic appointments. (Coming in next steps)
-                </p>
+{% if not patient %}
+    <div class="card shadow-sm">
+        <div class="card-body p-4 text-center">
+            <h2 class="h5 mb-2">No Patient Record Linked</h2>
+            <p class="text-muted mb-0">
+                Your user account is not currently linked to a patient record. Please contact clinic reception for assistance.
+            </p>
+        </div>
+    </div>
+{% else %}
+    <!-- Profile Card -->
+    <div class="card shadow-sm mb-4">
+        <div class="card-header bg-white d-flex justify-content-between align-items-center">
+            <h2 class="h5 mb-0">My Profile</h2>
+            {% if patient["status"] == "Active" %}
+                <span class="badge bg-success">Active</span>
+            {% elif patient["status"] == "Under Observation" %}
+                <span class="badge bg-warning text-dark">Under Observation</span>
+            {% else %}
+                <span class="badge bg-secondary">{{ patient["status"] }}</span>
+            {% endif %}
+        </div>
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-md-4">
+                    <div class="text-muted small">Full Name</div>
+                    <div class="fw-semibold">{{ patient["name"] }}</div>
+                </div>
+                <div class="col-md-4">
+                    <div class="text-muted small">Date of Birth</div>
+                    <div class="fw-semibold">{{ patient["dob"] }}</div>
+                </div>
+                <div class="col-md-4">
+                    <div class="text-muted small">Gender</div>
+                    <div class="fw-semibold">{{ patient["gender"] }}</div>
+                </div>
+                <div class="col-md-4">
+                    <div class="text-muted small">Contact</div>
+                    <div class="fw-semibold">{{ patient["contact"] }}</div>
+                </div>
+                <div class="col-md-4">
+                    <div class="text-muted small">Clinic</div>
+                    <div class="fw-semibold">{{ patient["clinic_name"] or "Unassigned" }}</div>
+                </div>
+                <div class="col-md-4">
+                    <div class="text-muted small">Status</div>
+                    <div class="fw-semibold">{{ patient["status"] }}</div>
+                </div>
             </div>
         </div>
     </div>
-    <div class="col-md-4">
-        <div class="card shadow-sm h-100">
-            <div class="card-body">
-                <h2 class="h5">My Visit History</h2>
-                <p class="text-muted small mb-0">
-                    View notes and summaries from your doctor visits. (Coming in next steps)
-                </p>
+
+    <!-- Appointments (Upcoming & Past) -->
+    <div class="row g-4 mb-4">
+        <div class="col-lg-6">
+            <div class="card shadow-sm h-100">
+                <div class="card-header bg-white">
+                    <h2 class="h5 mb-0">Upcoming Appointments</h2>
+                </div>
+                <div class="card-body p-0">
+                    {% if upcoming_appointments %}
+                        <div class="table-responsive">
+                            <table class="table table-hover align-middle mb-0">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th>Date &amp; Time</th>
+                                        <th>Doctor</th>
+                                        <th>Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {% for appt in upcoming_appointments %}
+                                        <tr>
+                                            <td>{{ appt["datetime"] }}</td>
+                                            <td>{{ appt["doctor_name"] }}</td>
+                                            <td>
+                                                {% if appt["status"] == "Scheduled" %}
+                                                    <span class="badge bg-primary">Scheduled</span>
+                                                {% elif appt["status"] == "Completed" %}
+                                                    <span class="badge bg-success">Completed</span>
+                                                {% elif appt["status"] == "Missed" %}
+                                                    <span class="badge bg-danger">Missed</span>
+                                                {% else %}
+                                                    <span class="badge bg-secondary">{{ appt["status"] }}</span>
+                                                {% endif %}
+                                            </td>
+                                        </tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                    {% else %}
+                        <div class="p-4 text-center text-muted small">
+                            No upcoming appointments.
+                        </div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-6">
+            <div class="card shadow-sm h-100">
+                <div class="card-header bg-white">
+                    <h2 class="h5 mb-0">Past Appointments</h2>
+                </div>
+                <div class="card-body p-0">
+                    {% if past_appointments %}
+                        <div class="table-responsive">
+                            <table class="table table-hover align-middle mb-0">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th>Date &amp; Time</th>
+                                        <th>Doctor</th>
+                                        <th>Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {% for appt in past_appointments %}
+                                        <tr>
+                                            <td>{{ appt["datetime"] }}</td>
+                                            <td>{{ appt["doctor_name"] }}</td>
+                                            <td>
+                                                {% if appt["status"] == "Scheduled" %}
+                                                    <span class="badge bg-primary">Scheduled</span>
+                                                {% elif appt["status"] == "Completed" %}
+                                                    <span class="badge bg-success">Completed</span>
+                                                {% elif appt["status"] == "Missed" %}
+                                                    <span class="badge bg-danger">Missed</span>
+                                                {% else %}
+                                                    <span class="badge bg-secondary">{{ appt["status"] }}</span>
+                                                {% endif %}
+                                            </td>
+                                        </tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                    {% else %}
+                        <div class="p-4 text-center text-muted small">
+                            No past appointments.
+                        </div>
+                    {% endif %}
+                </div>
             </div>
         </div>
     </div>
-    <div class="col-md-4">
-        <div class="card shadow-sm h-100">
-            <div class="card-body">
-                <h2 class="h5">My Prescriptions</h2>
-                <p class="text-muted small mb-0">
-                    View prescribed medications and dosage instructions. (Coming in next steps)
-                </p>
-            </div>
+
+    <!-- My Visits -->
+    <div class="card shadow-sm mb-4">
+        <div class="card-header bg-white">
+            <h2 class="h5 mb-0">My Visits</h2>
+        </div>
+        <div class="card-body p-0">
+            {% if visits %}
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Date</th>
+                                <th>Doctor</th>
+                                <th>Diagnosis</th>
+                                <th>Notes</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for visit in visits %}
+                                <tr>
+                                    <td>{{ visit["date"] }}</td>
+                                    <td>{{ visit["doctor_name"] }}</td>
+                                    <td class="fw-semibold">{{ visit["diagnosis"] }}</td>
+                                    <td>{{ visit["notes"] }}</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% else %}
+                <div class="p-4 text-center text-muted small">
+                    No visits recorded yet.
+                </div>
+            {% endif %}
         </div>
     </div>
-</div>
+
+    <!-- My Prescriptions (no cost shown) -->
+    <div class="card shadow-sm">
+        <div class="card-header bg-white">
+            <h2 class="h5 mb-0">My Prescriptions</h2>
+        </div>
+        <div class="card-body p-0">
+            {% if prescriptions %}
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Date</th>
+                                <th>Drug</th>
+                                <th>Dose</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for rx in prescriptions %}
+                                <tr>
+                                    <td>{{ rx["date"] }}</td>
+                                    <td class="fw-semibold">{{ rx["drug"] }}</td>
+                                    <td>{{ rx["dose"] }}</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% else %}
+                <div class="p-4 text-center text-muted small">
+                    No prescriptions recorded yet.
+                </div>
+            {% endif %}
+        </div>
+    </div>
+{% endif %}
 {% endblock %}

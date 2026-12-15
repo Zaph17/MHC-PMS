@@ -271,8 +271,76 @@ def manager_dashboard():
 @app.route("/patient/dashboard")
 @role_required("Patient")
 def patient_dashboard():
-    """Dashboard for Patients."""
-    return render_template("dashboards/patient.html")
+    """
+    Read-only "My Records" page for the logged-in Patient.
+    Every query is strictly scoped to session["patient_id"].
+    """
+    patient_id = session.get("patient_id")
+    if not patient_id:
+        return render_template("dashboards/patient.html", patient=None)
+
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M")
+    conn = get_db_connection()
+
+    patient = get_patient_with_clinic(conn, patient_id)
+    if patient is None:
+        conn.close()
+        return render_template("dashboards/patient.html", patient=None)
+
+    upcoming_appointments = conn.execute(
+        """
+        SELECT appointments.datetime, appointments.status, users.name AS doctor_name
+        FROM appointments
+        JOIN users ON appointments.doctor_id = users.id
+        WHERE appointments.patient_id = ? AND appointments.datetime >= ?
+        ORDER BY appointments.datetime ASC
+        """,
+        (patient_id, now_str),
+    ).fetchall()
+
+    past_appointments = conn.execute(
+        """
+        SELECT appointments.datetime, appointments.status, users.name AS doctor_name
+        FROM appointments
+        JOIN users ON appointments.doctor_id = users.id
+        WHERE appointments.patient_id = ? AND appointments.datetime < ?
+        ORDER BY appointments.datetime DESC
+        """,
+        (patient_id, now_str),
+    ).fetchall()
+
+    visits = conn.execute(
+        """
+        SELECT visits.date, visits.diagnosis, visits.notes, users.name AS doctor_name
+        FROM visits
+        JOIN users ON visits.doctor_id = users.id
+        WHERE visits.patient_id = ?
+        ORDER BY visits.date DESC, visits.id DESC
+        """,
+        (patient_id,),
+    ).fetchall()
+
+    # Do not select or expose prescription cost in the Patient portal
+    prescriptions = conn.execute(
+        """
+        SELECT date, drug, dose
+        FROM prescriptions
+        WHERE patient_id = ?
+        ORDER BY date DESC, id DESC
+        """,
+        (patient_id,),
+    ).fetchall()
+
+    conn.close()
+
+    return render_template(
+        "dashboards/patient.html",
+        patient=patient,
+        upcoming_appointments=upcoming_appointments,
+        past_appointments=past_appointments,
+        visits=visits,
+        prescriptions=prescriptions,
+    )
 
 
 # ---------------------------------------------------------------------------
