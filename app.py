@@ -189,11 +189,76 @@ def receptionist_dashboard():
     return render_template("dashboards/receptionist.html")
 
 
+def get_doctor_alerts(conn):
+    """
+    Return monitoring alerts for all non-Discharged patients who have either:
+      - 2 or more appointments with status 'Missed'
+      - No visits recorded, or their last visit was more than 30 days ago
+    """
+    today = datetime.now().date()
+    rows = conn.execute(
+        """
+        SELECT
+            p.id,
+            p.name,
+            (
+                SELECT COUNT(*)
+                FROM appointments a
+                WHERE a.patient_id = p.id AND a.status = ?
+            ) AS missed_count,
+            (
+                SELECT MAX(v.date)
+                FROM visits v
+                WHERE v.patient_id = p.id
+            ) AS last_visit_date
+        FROM patients p
+        WHERE p.status != ?
+        ORDER BY p.name ASC
+        """,
+        ("Missed", "Discharged"),
+    ).fetchall()
+
+    alerts = []
+    for row in rows:
+        reasons = []
+        details = []
+
+        if row["missed_count"] >= 2:
+            reasons.append("Missed appointments")
+            details.append(f"{row['missed_count']} missed appointments")
+
+        last_visit_str = row["last_visit_date"]
+        if not last_visit_str:
+            reasons.append("No recent visit")
+            details.append("no visits recorded")
+        else:
+            last_visit_date = datetime.strptime(last_visit_str, "%Y-%m-%d").date()
+            days_ago = (today - last_visit_date).days
+            if days_ago > 30:
+                reasons.append("No recent visit")
+                details.append(f"last visit {days_ago} days ago")
+
+        if reasons:
+            alerts.append(
+                {
+                    "patient_id": row["id"],
+                    "patient_name": row["name"],
+                    "reasons": reasons,
+                    "details": details,
+                }
+            )
+
+    return alerts
+
+
 @app.route("/doctor/dashboard")
 @role_required("Doctor")
 def doctor_dashboard():
-    """Dashboard for Doctors."""
-    return render_template("dashboards/doctor.html")
+    """Dashboard for Doctors, including patient monitoring alerts."""
+    conn = get_db_connection()
+    alerts = get_doctor_alerts(conn)
+    conn.close()
+    return render_template("dashboards/doctor.html", alerts=alerts)
 
 
 @app.route("/manager/dashboard")
