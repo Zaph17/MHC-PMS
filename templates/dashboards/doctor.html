@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+
+{% block title %}Doctor Dashboard - MHC-PMS{% endblock %}
+
+{% block content %}
+<div class="card shadow-sm mb-4">
+    <div class="card-body">
+        <span class="badge bg-success mb-2">Doctor Portal</span>
+        <h1 class="h3 mb-1">Welcome, {{ session.get("user_name") }}</h1>
+        <p class="text-muted mb-0">
+            You are logged in as a <strong>Doctor</strong>.
+        </p>
+    </div>
+</div>
+
+<div class="row g-3">
+    <div class="col-md-4">
+        <div class="card shadow-sm h-100">
+            <div class="card-body">
+                <h2 class="h5">My Appointments</h2>
+                <p class="text-muted small mb-0">
+                    View upcoming scheduled consultations. (Coming in next steps)
+                </p>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card shadow-sm h-100">
+            <div class="card-body">
+                <h2 class="h5">Patient Visits &amp; Notes</h2>
+                <p class="text-muted small mb-0">
+                    Record diagnoses, clinical notes, and section status. (Coming in next steps)
+                </p>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card shadow-sm h-100">
+            <div class="card-body">
+                <h2 class="h5">Prescriptions</h2>
+                <p class="text-muted small mb-0">
+                    Issue and review patient medication prescriptions. (Coming in next steps)
+                </p>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+
+{% block title %}Patient Dashboard - MHC-PMS{% endblock %}
+
+{% block content %}
+<div class="card shadow-sm mb-4">
+    <div class="card-body">
+        <span class="badge bg-primary mb-2">Patient Portal</span>
+        <h1 class="h3 mb-1">Welcome, {{ session.get("user_name") }}</h1>
+        <p class="text-muted mb-0">
+            You are logged in as a <strong>Patient</strong>
+            {% if session.get("patient_id") %}
+                (Patient ID: #{{ session.get("patient_id") }})
+            {% endif %}.
+        </p>
+    </div>
+</div>
+
+<div class="row g-3">
+    <div class="col-md-4">
+        <div class="card shadow-sm h-100">
+            <div class="card-body">
+                <h2 class="h5">My Appointments</h2>
+                <p class="text-muted small mb-0">
+                    Check your upcoming and past clinic appointments. (Coming in next steps)
+                </p>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card shadow-sm h-100">
+            <div class="card-body">
+                <h2 class="h5">My Visit History</h2>
+                <p class="text-muted small mb-0">
+                    View notes and summaries from your doctor visits. (Coming in next steps)
+                </p>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card shadow-sm h-100">
+            <div class="card-body">
+                <h2 class="h5">My Prescriptions</h2>
+                <p class="text-muted small mb-0">
+                    View prescribed medications and dosage instructions. (Coming in next steps)
+                </p>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

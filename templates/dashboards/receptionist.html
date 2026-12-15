@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+
+{% block title %}Receptionist Dashboard - MHC-PMS{% endblock %}
+
+{% block content %}
+<div class="card shadow-sm mb-4">
+    <div class="card-body">
+        <span class="badge bg-info text-dark mb-2">Receptionist Portal</span>
+        <h1 class="h3 mb-1">Welcome, {{ session.get("user_name") }}</h1>
+        <p class="text-muted mb-0">
+            You are logged in as a <strong>Receptionist</strong>.
+        </p>
+    </div>
+</div>
+
+<div class="row g-3">
+    <div class="col-md-6">
+        <div class="card shadow-sm h-100">
+            <div class="card-body">
+                <h2 class="h5">Patient Registration &amp; Records</h2>
+                <p class="text-muted small mb-0">
+                    Register new patients, update contact details, and manage clinic assignments. (Coming in next steps)
+                </p>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-6">
+        <div class="card shadow-sm h-100">
+            <div class="card-body">
+                <h2 class="h5">Appointments</h2>
+                <p class="text-muted small mb-0">
+                    Schedule, reschedule, and track patient appointments with doctors. (Coming in next steps)
+                </p>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

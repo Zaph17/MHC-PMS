@@ -1,0 +1,27 @@
+/* Minimal custom styles to complement Bootstrap 5 */
+
+body {
+    background-color: #f4f7f9;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+}
+
+main {
+    flex: 1;
+}
+
+.navbar-brand {
+    font-weight: 700;
+    letter-spacing: 0.3px;
+}
+
+.card {
+    border: none;
+    border-radius: 0.65rem;
+}
+
+.login-card {
+    max-width: 460px;
+    margin: 2rem auto;
+}

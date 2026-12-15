@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+
+{% block title %}Access Denied - MHC-PMS{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center mt-4">
+    <div class="col-md-7">
+        <div class="card shadow-sm border-danger">
+            <div class="card-body p-4 text-center">
+                <h1 class="display-6 text-danger mb-2">403 - Access Denied</h1>
+                <p class="mb-3">
+                    Sorry, your account role (<strong>{{ session.get("user_role") }}</strong>)
+                    does not have permission to view this page.
+                </p>
+                <p class="text-muted small mb-4">
+                    Required role: <strong>{{ required_roles }}</strong>
+                </p>
+                {% if dashboard_url %}
+                    <a href="{{ dashboard_url }}" class="btn btn-primary">
+                        Return to My Dashboard
+                    </a>
+                {% else %}
+                    <a href="{{ url_for('login') }}" class="btn btn-primary">
+                        Go to Login
+                    </a>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
