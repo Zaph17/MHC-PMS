@@ -9,9 +9,10 @@ Run this file after running db_setup.py:
     python app.py
 """
 
+import math
 import os
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timedelta
 from functools import wraps
 from flask import (
     Flask,
@@ -652,6 +653,312 @@ def doctor_appointments():
         appointments=appointments,
         now_str=now_str,
     )
+
+
+# ---------------------------------------------------------------------------
+# Doctor Features: My Patients, Patient Detail, Add Visit, Add Prescription
+# ---------------------------------------------------------------------------
+
+def validate_clinical_date(date_str, patient_dob_str):
+    """
+    Validate a visit or prescription date (must be YYYY-MM-DD, not in the
+    future, and not before the patient's date of birth).
+    Returns an error message string if invalid, or None if valid.
+    """
+    try:
+        parsed_date = datetime.strptime(date_str, "%Y-%m-%d").date()
+    except ValueError:
+        return "Please enter a valid date."
+
+    # Ensure exact YYYY-MM-DD format (e.g., reject 2026-1-5)
+    if parsed_date.strftime("%Y-%m-%d") != date_str:
+        return "Please enter a valid date."
+
+    today = datetime.now().date()
+    if parsed_date > today:
+        return "Date cannot be in the future."
+
+    try:
+        dob_date = datetime.strptime(patient_dob_str, "%Y-%m-%d").date()
+        if parsed_date < dob_date:
+            return "Date cannot be before the patient's date of birth."
+    except (ValueError, TypeError):
+        pass
+
+    return None
+
+
+def render_doctor_patient_detail(conn, patient, visit_form=None, rx_form=None):
+    """
+    Gather summary data + combined visit/prescription timeline for a patient
+    and render the Doctor patient detail template.
+    """
+    today_str = datetime.now().strftime("%Y-%m-%d")
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M")
+    thirty_days_ago_str = (datetime.now() - timedelta(days=30)).strftime("%Y-%m-%d")
+
+    # Fetch all visits for this patient (newest first)
+    visits = conn.execute(
+        """
+        SELECT visits.*, users.name AS doctor_name
+        FROM visits
+        JOIN users ON visits.doctor_id = users.id
+        WHERE visits.patient_id = ?
+        ORDER BY visits.date DESC, visits.id DESC
+        """,
+        (patient["id"],),
+    ).fetchall()
+
+    # Fetch all prescriptions for this patient (newest first)
+    prescriptions = conn.execute(
+        """
+        SELECT *
+        FROM prescriptions
+        WHERE patient_id = ?
+        ORDER BY date DESC, id DESC
+        """,
+        (patient["id"],),
+    ).fetchall()
+
+    # Latest diagnosis and last visit date come from the most recent visit
+    latest_visit = visits[0] if visits else None
+
+    # Current medications: prescriptions from the last 30 days, or the 3 most recent
+    recent_30_meds = [rx for rx in prescriptions if rx["date"] >= thirty_days_ago_str]
+    if recent_30_meds:
+        current_meds = recent_30_meds
+        meds_source = "Last 30 days"
+    else:
+        current_meds = prescriptions[:3]
+        meds_source = "3 most recent"
+
+    # Next upcoming Scheduled appointment for this patient
+    next_appointment = conn.execute(
+        """
+        SELECT appointments.datetime, users.name AS doctor_name
+        FROM appointments
+        JOIN users ON appointments.doctor_id = users.id
+        WHERE appointments.patient_id = ?
+          AND appointments.status = 'Scheduled'
+          AND appointments.datetime >= ?
+        ORDER BY appointments.datetime ASC
+        LIMIT 1
+        """,
+        (patient["id"], now_str),
+    ).fetchone()
+
+    # Combine visits and prescriptions into a single timeline sorted newest first
+    timeline = []
+    for visit in visits:
+        timeline.append(
+            {
+                "kind": "visit",
+                "date": visit["date"],
+                "id": visit["id"],
+                "record": visit,
+            }
+        )
+    for rx in prescriptions:
+        timeline.append(
+            {
+                "kind": "prescription",
+                "date": rx["date"],
+                "id": rx["id"],
+                "record": rx,
+            }
+        )
+    timeline.sort(key=lambda entry: (entry["date"], entry["id"]), reverse=True)
+
+    # Default empty form values when not re-rendering after a validation error
+    if visit_form is None:
+        visit_form = {"date": today_str, "diagnosis": "", "notes": ""}
+    if rx_form is None:
+        rx_form = {"drug": "", "dose": "", "cost": "", "date": today_str}
+
+    return render_template(
+        "doctor/patient_detail.html",
+        patient=patient,
+        latest_visit=latest_visit,
+        current_meds=current_meds,
+        meds_source=meds_source,
+        next_appointment=next_appointment,
+        timeline=timeline,
+        visit_form=visit_form,
+        rx_form=rx_form,
+        today_str=today_str,
+    )
+
+
+def get_patient_with_clinic(conn, patient_id):
+    """Fetch a single patient record joined with their clinic name."""
+    return conn.execute(
+        """
+        SELECT patients.*, clinics.name AS clinic_name
+        FROM patients
+        LEFT JOIN clinics ON patients.clinic_id = clinics.id
+        WHERE patients.id = ?
+        """,
+        (patient_id,),
+    ).fetchone()
+
+
+@app.route("/doctor/patients")
+@role_required("Doctor")
+def doctor_patients():
+    """List patients with name search and a View link to clinical records."""
+    search = request.args.get("search", "").strip()
+
+    conn = get_db_connection()
+    if search:
+        patients = conn.execute(
+            """
+            SELECT patients.*, clinics.name AS clinic_name
+            FROM patients
+            LEFT JOIN clinics ON patients.clinic_id = clinics.id
+            WHERE patients.name LIKE ?
+            ORDER BY patients.name ASC
+            """,
+            (f"%{search}%",),
+        ).fetchall()
+    else:
+        patients = conn.execute(
+            """
+            SELECT patients.*, clinics.name AS clinic_name
+            FROM patients
+            LEFT JOIN clinics ON patients.clinic_id = clinics.id
+            ORDER BY patients.name ASC
+            """
+        ).fetchall()
+    conn.close()
+
+    return render_template(
+        "doctor/patients.html",
+        patients=patients,
+        search=search,
+    )
+
+
+@app.route("/doctor/patients/<int:patient_id>")
+@role_required("Doctor")
+def doctor_patient_detail(patient_id):
+    """Display the patient summary panel, timeline, and visit/prescription forms."""
+    conn = get_db_connection()
+    patient = get_patient_with_clinic(conn, patient_id)
+    if patient is None:
+        conn.close()
+        flash("Patient not found.", "warning")
+        return redirect(url_for("doctor_patients"))
+
+    html = render_doctor_patient_detail(conn, patient)
+    conn.close()
+    return html
+
+
+@app.route("/doctor/patients/<int:patient_id>/visits", methods=["POST"])
+@role_required("Doctor")
+def doctor_add_visit(patient_id):
+    """Validate and save a new clinical visit for the patient."""
+    conn = get_db_connection()
+    patient = get_patient_with_clinic(conn, patient_id)
+    if patient is None:
+        conn.close()
+        flash("Patient not found.", "warning")
+        return redirect(url_for("doctor_patients"))
+
+    date_str = request.form.get("date", "").strip()
+    diagnosis = request.form.get("diagnosis", "").strip()
+    notes = request.form.get("notes", "").strip()
+
+    errors = []
+    date_error = validate_clinical_date(date_str, patient["dob"])
+    if date_error:
+        errors.append(date_error)
+    if not diagnosis:
+        errors.append("Diagnosis is required.")
+    if not notes:
+        errors.append("Visit notes are required.")
+
+    if errors:
+        for error in errors:
+            flash(error, "danger")
+        visit_form = {"date": date_str, "diagnosis": diagnosis, "notes": notes}
+        html = render_doctor_patient_detail(conn, patient, visit_form=visit_form)
+        conn.close()
+        return html
+
+    # doctor_id is always taken from the logged-in Doctor's session
+    doctor_id = session["user_id"]
+    conn.execute(
+        """
+        INSERT INTO visits (patient_id, doctor_id, date, diagnosis, notes)
+        VALUES (?, ?, ?, ?, ?)
+        """,
+        (patient_id, doctor_id, date_str, diagnosis, notes),
+    )
+    conn.commit()
+    conn.close()
+
+    flash("Visit recorded successfully.", "success")
+    return redirect(url_for("doctor_patient_detail", patient_id=patient_id))
+
+
+@app.route("/doctor/patients/<int:patient_id>/prescriptions", methods=["POST"])
+@role_required("Doctor")
+def doctor_add_prescription(patient_id):
+    """Validate and save a new prescription for the patient."""
+    conn = get_db_connection()
+    patient = get_patient_with_clinic(conn, patient_id)
+    if patient is None:
+        conn.close()
+        flash("Patient not found.", "warning")
+        return redirect(url_for("doctor_patients"))
+
+    drug = request.form.get("drug", "").strip()
+    dose = request.form.get("dose", "").strip()
+    cost_raw = request.form.get("cost", "").strip()
+    date_str = request.form.get("date", "").strip()
+
+    errors = []
+    if not drug:
+        errors.append("Drug name is required.")
+    if not dose:
+        errors.append("Dose is required.")
+
+    cost_val = None
+    if not cost_raw:
+        errors.append("Cost is required.")
+    else:
+        try:
+            cost_val = float(cost_raw)
+            if not math.isfinite(cost_val) or cost_val < 0:
+                errors.append("Cost must be a number greater than or equal to 0.")
+        except ValueError:
+            errors.append("Cost must be a valid number.")
+
+    date_error = validate_clinical_date(date_str, patient["dob"])
+    if date_error:
+        errors.append(date_error)
+
+    if errors:
+        for error in errors:
+            flash(error, "danger")
+        rx_form = {"drug": drug, "dose": dose, "cost": cost_raw, "date": date_str}
+        html = render_doctor_patient_detail(conn, patient, rx_form=rx_form)
+        conn.close()
+        return html
+
+    conn.execute(
+        """
+        INSERT INTO prescriptions (patient_id, drug, dose, cost, date)
+        VALUES (?, ?, ?, ?, ?)
+        """,
+        (patient_id, drug, dose, round(cost_val, 2), date_str),
+    )
+    conn.commit()
+    conn.close()
+
+    flash("Prescription added successfully.", "success")
+    return redirect(url_for("doctor_patient_detail", patient_id=patient_id))
 
 
 if __name__ == "__main__":

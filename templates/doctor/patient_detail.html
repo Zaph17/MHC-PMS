@@ -1,0 +1,277 @@
+{% extends "base.html" %}
+
+{% block title %}{{ patient["name"] }} - Clinical Record - MHC-PMS{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <div>
+        <h1 class="h3 mb-1">{{ patient["name"] }}</h1>
+        <p class="text-muted small mb-0">
+            Clinic: <strong>{{ patient["clinic_name"] or "Unassigned" }}</strong>
+            &middot; DOB: {{ patient["dob"] }}
+            &middot; Gender: {{ patient["gender"] }}
+            &middot; Contact: {{ patient["contact"] }}
+        </p>
+    </div>
+    <a href="{{ url_for('doctor_patients') }}" class="btn btn-outline-secondary btn-sm">
+        &larr; Back to My Patients
+    </a>
+</div>
+
+<!-- Patient Clinical Summary Panel -->
+<div class="card shadow-sm mb-4 border-success">
+    <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <h2 class="h5 mb-0">Clinical Summary</h2>
+        <div class="d-flex gap-2">
+            {% if patient["is_sectioned"] %}
+                <span class="badge bg-danger">Sectioned</span>
+            {% else %}
+                <span class="badge bg-light text-dark border">Not Sectioned</span>
+            {% endif %}
+
+            {% if patient["status"] == "Active" %}
+                <span class="badge bg-success">Active</span>
+            {% elif patient["status"] == "Under Observation" %}
+                <span class="badge bg-warning text-dark">Under Observation</span>
+            {% else %}
+                <span class="badge bg-secondary">{{ patient["status"] }}</span>
+            {% endif %}
+        </div>
+    </div>
+    <div class="card-body">
+        <div class="row g-3">
+            <div class="col-md-4">
+                <div class="p-3 bg-light rounded h-100">
+                    <div class="text-muted small">Latest Diagnosis (Current Condition)</div>
+                    <div class="fw-semibold mt-1">
+                        {% if latest_visit and latest_visit["diagnosis"] %}
+                            {{ latest_visit["diagnosis"] }}
+                        {% else %}
+                            <span class="text-muted">No visits recorded yet</span>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-md-4">
+                <div class="p-3 bg-light rounded h-100">
+                    <div class="text-muted small">Last Visit Date</div>
+                    <div class="fw-semibold mt-1">
+                        {% if latest_visit %}
+                            {{ latest_visit["date"] }}
+                        {% else %}
+                            <span class="text-muted">None</span>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-md-4">
+                <div class="p-3 bg-light rounded h-100">
+                    <div class="text-muted small">Next Upcoming Appointment</div>
+                    <div class="fw-semibold mt-1">
+                        {% if next_appointment %}
+                            {{ next_appointment["datetime"] }}
+                            <div class="text-muted small fw-normal">
+                                with {{ next_appointment["doctor_name"] }}
+                            </div>
+                        {% else %}
+                            <span class="text-muted">None scheduled</span>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-12">
+                <div class="p-3 bg-light rounded">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <span class="text-muted small">Current Medications</span>
+                        {% if current_meds %}
+                            <span class="badge bg-secondary">{{ meds_source }}</span>
+                        {% endif %}
+                    </div>
+                    {% if current_meds %}
+                        <ul class="mb-0 ps-3">
+                            {% for med in current_meds %}
+                                <li>
+                                    <strong>{{ med["drug"] }}</strong> &mdash; {{ med["dose"] }}
+                                    <span class="text-muted small">(Prescribed {{ med["date"] }})</span>
+                                </li>
+                            {% endfor %}
+                        </ul>
+                    {% else %}
+                        <span class="text-muted fw-semibold">No prescriptions recorded</span>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Add Visit & Add Prescription Forms -->
+<div class="row g-4 mb-4">
+    <!-- Add Visit Form -->
+    <div class="col-lg-6">
+        <div class="card shadow-sm h-100">
+            <div class="card-header bg-white">
+                <h2 class="h5 mb-0">Add Visit</h2>
+            </div>
+            <div class="card-body">
+                <form method="POST" action="{{ url_for('doctor_add_visit', patient_id=patient['id']) }}">
+                    <div class="mb-3">
+                        <label for="visit_date" class="form-label">Visit Date</label>
+                        <input
+                            type="date"
+                            class="form-control"
+                            id="visit_date"
+                            name="date"
+                            value="{{ visit_form['date'] }}"
+                            max="{{ today_str }}"
+                            required
+                        >
+                    </div>
+                    <div class="mb-3">
+                        <label for="diagnosis" class="form-label">Diagnosis</label>
+                        <input
+                            type="text"
+                            class="form-control"
+                            id="diagnosis"
+                            name="diagnosis"
+                            value="{{ visit_form['diagnosis'] }}"
+                            placeholder="e.g. Generalized Anxiety Disorder"
+                            required
+                        >
+                    </div>
+                    <div class="mb-3">
+                        <label for="notes" class="form-label">Clinical Notes</label>
+                        <textarea
+                            class="form-control"
+                            id="notes"
+                            name="notes"
+                            rows="3"
+                            placeholder="Enter clinical observations and treatment plan..."
+                            required
+                        >{{ visit_form['notes'] }}</textarea>
+                    </div>
+                    <button type="submit" class="btn btn-success">
+                        Save Visit
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Add Prescription Form -->
+    <div class="col-lg-6">
+        <div class="card shadow-sm h-100">
+            <div class="card-header bg-white">
+                <h2 class="h5 mb-0">Add Prescription</h2>
+            </div>
+            <div class="card-body">
+                <form method="POST" action="{{ url_for('doctor_add_prescription', patient_id=patient['id']) }}">
+                    <div class="mb-3">
+                        <label for="drug" class="form-label">Drug</label>
+                        <input
+                            type="text"
+                            class="form-control"
+                            id="drug"
+                            name="drug"
+                            value="{{ rx_form['drug'] }}"
+                            placeholder="e.g. Sertraline"
+                            required
+                        >
+                    </div>
+                    <div class="mb-3">
+                        <label for="dose" class="form-label">Dose</label>
+                        <input
+                            type="text"
+                            class="form-control"
+                            id="dose"
+                            name="dose"
+                            value="{{ rx_form['dose'] }}"
+                            placeholder="e.g. 50mg once daily"
+                            required
+                        >
+                    </div>
+                    <div class="row g-3 mb-3">
+                        <div class="col-sm-6">
+                            <label for="cost" class="form-label">Cost</label>
+                            <input
+                                type="number"
+                                step="0.01"
+                                min="0"
+                                class="form-control"
+                                id="cost"
+                                name="cost"
+                                value="{{ rx_form['cost'] }}"
+                                placeholder="e.g. 15.00"
+                                required
+                            >
+                        </div>
+                        <div class="col-sm-6">
+                            <label for="rx_date" class="form-label">Date</label>
+                            <input
+                                type="date"
+                                class="form-control"
+                                id="rx_date"
+                                name="date"
+                                value="{{ rx_form['date'] }}"
+                                max="{{ today_str }}"
+                                required
+                            >
+                        </div>
+                    </div>
+                    <button type="submit" class="btn btn-primary">
+                        Add Prescription
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Combined Clinical History Timeline (Newest First) -->
+<div class="card shadow-sm">
+    <div class="card-header bg-white">
+        <h2 class="h5 mb-0">History Timeline (Visits &amp; Prescriptions)</h2>
+    </div>
+    <div class="card-body">
+        {% if timeline %}
+            <div class="list-group list-group-flush">
+                {% for entry in timeline %}
+                    <div class="list-group-item px-0 py-3">
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1">
+                            <div>
+                                {% if entry["kind"] == "visit" %}
+                                    <span class="badge bg-success">Visit</span>
+                                    <strong class="ms-2">{{ entry["record"]["diagnosis"] }}</strong>
+                                {% else %}
+                                    <span class="badge bg-primary">Prescription</span>
+                                    <strong class="ms-2">{{ entry["record"]["drug"] }}</strong>
+                                {% endif %}
+                            </div>
+                            <span class="text-muted small">{{ entry["date"] }}</span>
+                        </div>
+
+                        {% if entry["kind"] == "visit" %}
+                            <p class="mb-1">{{ entry["record"]["notes"] }}</p>
+                            <div class="text-muted small">
+                                Recorded by {{ entry["record"]["doctor_name"] }}
+                            </div>
+                        {% else %}
+                            <p class="mb-0">
+                                Dose: <strong>{{ entry["record"]["dose"] }}</strong>
+                                &middot; Cost: <strong>${{ "%.2f"|format(entry["record"]["cost"]) }}</strong>
+                            </p>
+                        {% endif %}
+                    </div>
+                {% endfor %}
+            </div>
+        {% else %}
+            <p class="text-muted mb-0 text-center py-3">
+                No visits or prescriptions recorded for this patient yet.
+            </p>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
