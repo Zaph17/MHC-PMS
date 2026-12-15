@@ -1,8 +1,9 @@
 """
-app.py - Main Flask Application for MHC-PMS (Step 1)
-====================================================
+app.py - Main Flask Application for MHC-PMS
+===========================================
 Handles user authentication (login/logout), password verification,
-role-based redirects, and server-side route protection.
+role-based redirects, server-side route protection, and Receptionist
+patient management features.
 
 Run this file after running db_setup.py:
     python app.py
@@ -10,6 +11,7 @@ Run this file after running db_setup.py:
 
 import os
 import sqlite3
+from datetime import datetime
 from functools import wraps
 from flask import (
     Flask,
@@ -38,6 +40,10 @@ ROLE_DASHBOARDS = {
     "Health Service Manager": "manager_dashboard",
     "Patient": "patient_dashboard",
 }
+
+# Allowed values for patient form dropdowns and validation
+ALLOWED_GENDERS = ("Female", "Male", "Other")
+ALLOWED_PATIENT_STATUSES = ("Active", "Under Observation", "Discharged")
 
 
 def get_db_connection():
@@ -197,6 +203,235 @@ def manager_dashboard():
 def patient_dashboard():
     """Dashboard for Patients."""
     return render_template("dashboards/patient.html")
+
+
+# ---------------------------------------------------------------------------
+# Receptionist Features: Patient List, Register, and Edit
+# ---------------------------------------------------------------------------
+
+def get_clinics(conn):
+    """Fetch all clinics ordered alphabetically for form dropdowns."""
+    return conn.execute("SELECT id, name FROM clinics ORDER BY name ASC").fetchall()
+
+
+def validate_patient_form(form_data, clinics, require_status=False):
+    """
+    Validate and clean submitted patient form fields.
+    Returns (cleaned_data_dict, list_of_error_messages).
+    """
+    errors = []
+
+    name = form_data.get("name", "").strip()
+    dob = form_data.get("dob", "").strip()
+    gender = form_data.get("gender", "").strip()
+    contact = form_data.get("contact", "").strip()
+    clinic_id_raw = form_data.get("clinic_id", "").strip()
+    # Checkboxes only appear in form_data when checked
+    is_sectioned = 1 if "is_sectioned" in form_data else 0
+    status = form_data.get("status", "Active").strip()
+
+    if not name:
+        errors.append("Patient name is required.")
+
+    if not dob:
+        errors.append("Date of birth is required.")
+    else:
+        try:
+            datetime.strptime(dob, "%Y-%m-%d")
+        except ValueError:
+            errors.append("Date of birth must be a valid date (YYYY-MM-DD).")
+
+    if gender not in ALLOWED_GENDERS:
+        errors.append("Please select a valid gender.")
+
+    if not contact:
+        errors.append("Contact information is required.")
+
+    valid_clinic_ids = {str(clinic["id"]) for clinic in clinics}
+    clinic_id = None
+    if clinic_id_raw not in valid_clinic_ids:
+        errors.append("Please select a valid clinic.")
+    else:
+        clinic_id = int(clinic_id_raw)
+
+    if require_status and status not in ALLOWED_PATIENT_STATUSES:
+        errors.append("Please select a valid patient status.")
+
+    cleaned_data = {
+        "name": name,
+        "dob": dob,
+        "gender": gender,
+        "contact": contact,
+        "clinic_id": clinic_id_raw,
+        "clinic_id_int": clinic_id,
+        "is_sectioned": is_sectioned,
+        "status": status,
+    }
+    return cleaned_data, errors
+
+
+@app.route("/receptionist/patients")
+@role_required("Receptionist")
+def receptionist_patients():
+    """Display all patients with optional name search and their assigned clinic."""
+    search = request.args.get("search", "").strip()
+
+    conn = get_db_connection()
+    if search:
+        # Parameterized LIKE query prevents SQL injection
+        patients = conn.execute(
+            """
+            SELECT patients.*, clinics.name AS clinic_name
+            FROM patients
+            LEFT JOIN clinics ON patients.clinic_id = clinics.id
+            WHERE patients.name LIKE ?
+            ORDER BY patients.id DESC
+            """,
+            (f"%{search}%",),
+        ).fetchall()
+    else:
+        patients = conn.execute(
+            """
+            SELECT patients.*, clinics.name AS clinic_name
+            FROM patients
+            LEFT JOIN clinics ON patients.clinic_id = clinics.id
+            ORDER BY patients.id DESC
+            """
+        ).fetchall()
+    conn.close()
+
+    return render_template(
+        "receptionist/patients.html",
+        patients=patients,
+        search=search,
+    )
+
+
+@app.route("/receptionist/patients/new", methods=["GET", "POST"])
+@role_required("Receptionist")
+def receptionist_new_patient():
+    """Display and process the Register New Patient form."""
+    conn = get_db_connection()
+    clinics = get_clinics(conn)
+
+    # Default empty form values for GET requests
+    form_data = {
+        "name": "",
+        "dob": "",
+        "gender": "",
+        "contact": "",
+        "clinic_id": "",
+        "is_sectioned": 0,
+        "status": "Active",
+    }
+
+    if request.method == "POST":
+        form_data, errors = validate_patient_form(
+            request.form, clinics, require_status=False
+        )
+        if errors:
+            for error in errors:
+                flash(error, "danger")
+        else:
+            conn.execute(
+                """
+                INSERT INTO patients (name, dob, gender, contact, clinic_id, is_sectioned, status)
+                VALUES (?, ?, ?, ?, ?, ?, 'Active')
+                """,
+                (
+                    form_data["name"],
+                    form_data["dob"],
+                    form_data["gender"],
+                    form_data["contact"],
+                    form_data["clinic_id_int"],
+                    form_data["is_sectioned"],
+                ),
+            )
+            conn.commit()
+            conn.close()
+            flash(f"Patient '{form_data['name']}' registered successfully.", "success")
+            return redirect(url_for("receptionist_patients"))
+
+    conn.close()
+    return render_template(
+        "receptionist/patient_form.html",
+        mode="create",
+        form_data=form_data,
+        clinics=clinics,
+        genders=ALLOWED_GENDERS,
+        statuses=ALLOWED_PATIENT_STATUSES,
+    )
+
+
+@app.route("/receptionist/patients/<int:patient_id>/edit", methods=["GET", "POST"])
+@role_required("Receptionist")
+def receptionist_edit_patient(patient_id):
+    """Display and process the Edit Patient form."""
+    conn = get_db_connection()
+    patient = conn.execute(
+        "SELECT * FROM patients WHERE id = ?",
+        (patient_id,),
+    ).fetchone()
+
+    if patient is None:
+        conn.close()
+        flash("Patient not found.", "warning")
+        return redirect(url_for("receptionist_patients"))
+
+    clinics = get_clinics(conn)
+
+    # Pre-fill form with existing patient record on GET
+    form_data = {
+        "name": patient["name"],
+        "dob": patient["dob"],
+        "gender": patient["gender"],
+        "contact": patient["contact"],
+        "clinic_id": str(patient["clinic_id"]) if patient["clinic_id"] is not None else "",
+        "is_sectioned": patient["is_sectioned"],
+        "status": patient["status"],
+    }
+
+    if request.method == "POST":
+        form_data, errors = validate_patient_form(
+            request.form, clinics, require_status=True
+        )
+        if errors:
+            for error in errors:
+                flash(error, "danger")
+        else:
+            conn.execute(
+                """
+                UPDATE patients
+                SET name = ?, dob = ?, gender = ?, contact = ?,
+                    clinic_id = ?, is_sectioned = ?, status = ?
+                WHERE id = ?
+                """,
+                (
+                    form_data["name"],
+                    form_data["dob"],
+                    form_data["gender"],
+                    form_data["contact"],
+                    form_data["clinic_id_int"],
+                    form_data["is_sectioned"],
+                    form_data["status"],
+                    patient_id,
+                ),
+            )
+            conn.commit()
+            conn.close()
+            flash(f"Patient '{form_data['name']}' updated successfully.", "success")
+            return redirect(url_for("receptionist_patients"))
+
+    conn.close()
+    return render_template(
+        "receptionist/patient_form.html",
+        mode="edit",
+        patient_id=patient_id,
+        form_data=form_data,
+        clinics=clinics,
+        genders=ALLOWED_GENDERS,
+        statuses=ALLOWED_PATIENT_STATUSES,
+    )
 
 
 if __name__ == "__main__":
