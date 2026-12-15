@@ -1,0 +1,129 @@
+{% extends "base.html" %}
+
+{% block title %}Monthly Report - MHC-PMS{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <div>
+        <h1 class="h3 mb-0">Health Service Manager Monthly Report</h1>
+        <p class="text-muted small mb-0">
+            Aggregate clinic and medication statistics for <strong>{{ selected_month }}</strong>.
+        </p>
+    </div>
+    <a href="{{ url_for('manager_dashboard') }}" class="btn btn-outline-secondary btn-sm">
+        Back to Dashboard
+    </a>
+</div>
+
+<!-- Month Selector -->
+<div class="card shadow-sm mb-4">
+    <div class="card-body">
+        <form method="GET" action="{{ url_for('manager_report') }}" class="row g-2 align-items-end">
+            <div class="col-sm-6 col-md-4">
+                <label for="month" class="form-label mb-1">Select Month</label>
+                <input
+                    type="month"
+                    class="form-control"
+                    id="month"
+                    name="month"
+                    value="{{ selected_month }}"
+                    required
+                >
+            </div>
+            <div class="col-auto">
+                <button type="submit" class="btn btn-primary">View Report</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Table 1: Clinic Monthly Summary + Current Sectioned Count -->
+<div class="card shadow-sm mb-4">
+    <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <h2 class="h5 mb-0">Clinic Summary ({{ selected_month }})</h2>
+        <span class="badge bg-info text-dark">Aggregate Counts Only</span>
+    </div>
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>Clinic</th>
+                        <th class="text-end">Patients Treated</th>
+                        <th class="text-end">New Patients</th>
+                        <th class="text-end">Discharged Patients</th>
+                        <th class="text-end">Prescriptions Issued</th>
+                        <th class="text-end">Total Prescription Cost</th>
+                        <th class="text-end">
+                            Currently Sectioned
+                            <span class="badge bg-secondary ms-1">Current Count</span>
+                        </th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in clinic_rows %}
+                        <tr>
+                            <td class="fw-semibold">{{ row["clinic_name"] }}</td>
+                            <td class="text-end">{{ row["patients_treated"] }}</td>
+                            <td class="text-end">{{ row["new_patients"] }}</td>
+                            <td class="text-end">{{ row["discharged_patients"] }}</td>
+                            <td class="text-end">{{ row["prescriptions_issued"] }}</td>
+                            <td class="text-end">${{ "%.2f"|format(row["prescription_cost"]) }}</td>
+                            <td class="text-end">{{ row["currently_sectioned"] }}</td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+                <tfoot class="table-light fw-bold">
+                    <tr>
+                        <td>Total</td>
+                        <td class="text-end">{{ totals["patients_treated"] }}</td>
+                        <td class="text-end">{{ totals["new_patients"] }}</td>
+                        <td class="text-end">{{ totals["discharged_patients"] }}</td>
+                        <td class="text-end">{{ totals["prescriptions_issued"] }}</td>
+                        <td class="text-end">${{ "%.2f"|format(totals["prescription_cost"]) }}</td>
+                        <td class="text-end">{{ totals["currently_sectioned"] }}</td>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+    </div>
+    <div class="card-footer bg-white text-muted small">
+        Note: <strong>Currently Sectioned</strong> shows the current live count of sectioned patients (not a monthly figure).
+    </div>
+</div>
+
+<!-- Table 2: Drugs Prescribed This Month -->
+<div class="card shadow-sm">
+    <div class="card-header bg-white">
+        <h2 class="h5 mb-0">Drugs prescribed this month ({{ selected_month }})</h2>
+    </div>
+    <div class="card-body p-0">
+        {% if drug_rows %}
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Drug Name</th>
+                            <th class="text-end">Times Prescribed</th>
+                            <th class="text-end">Total Cost</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for drug in drug_rows %}
+                            <tr>
+                                <td class="fw-semibold">{{ drug["drug"] }}</td>
+                                <td class="text-end">{{ drug["times_prescribed"] }}</td>
+                                <td class="text-end">${{ "%.2f"|format(drug["total_cost"]) }}</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <div class="p-4 text-center text-muted">
+                No prescriptions issued in {{ selected_month }}.
+            </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

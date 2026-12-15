@@ -403,10 +403,13 @@ def receptionist_new_patient():
             for error in errors:
                 flash(error, "danger")
         else:
+            today_str = datetime.now().strftime("%Y-%m-%d")
             conn.execute(
                 """
-                INSERT INTO patients (name, dob, gender, contact, clinic_id, is_sectioned, status)
-                VALUES (?, ?, ?, ?, ?, ?, 'Active')
+                INSERT INTO patients (
+                    name, dob, gender, contact, clinic_id, is_sectioned, status, registered_date
+                )
+                VALUES (?, ?, ?, ?, ?, ?, 'Active', ?)
                 """,
                 (
                     form_data["name"],
@@ -415,6 +418,7 @@ def receptionist_new_patient():
                     form_data["contact"],
                     form_data["clinic_id_int"],
                     form_data["is_sectioned"],
+                    today_str,
                 ),
             )
             conn.commit()
@@ -469,11 +473,19 @@ def receptionist_edit_patient(patient_id):
             for error in errors:
                 flash(error, "danger")
         else:
+            today_str = datetime.now().strftime("%Y-%m-%d")
+            if form_data["status"] == "Discharged":
+                # Set discharge_date to today when newly discharged; preserve if already set
+                discharge_date = patient["discharge_date"] or today_str
+            else:
+                # Clear discharge_date if status is changed back from Discharged
+                discharge_date = None
+
             conn.execute(
                 """
                 UPDATE patients
                 SET name = ?, dob = ?, gender = ?, contact = ?,
-                    clinic_id = ?, is_sectioned = ?, status = ?
+                    clinic_id = ?, is_sectioned = ?, status = ?, discharge_date = ?
                 WHERE id = ?
                 """,
                 (
@@ -484,6 +496,7 @@ def receptionist_edit_patient(patient_id):
                     form_data["clinic_id_int"],
                     form_data["is_sectioned"],
                     form_data["status"],
+                    discharge_date,
                     patient_id,
                 ),
             )
@@ -1024,6 +1037,156 @@ def doctor_add_prescription(patient_id):
 
     flash("Prescription added successfully.", "success")
     return redirect(url_for("doctor_patient_detail", patient_id=patient_id))
+
+
+# ---------------------------------------------------------------------------
+# Health Service Manager Features: Monthly Report
+# ---------------------------------------------------------------------------
+
+def parse_month_range(raw_month):
+    """
+    Validate a 'YYYY-MM' month string and return:
+      (selected_month, month_start, next_month_start, was_invalid)
+    If raw_month is missing or invalid, safely fall back to the current month.
+    """
+    now = datetime.now()
+    fallback_month = now.strftime("%Y-%m")
+    was_invalid = False
+
+    if not raw_month:
+        selected_dt = now.replace(day=1)
+    else:
+        try:
+            parsed = datetime.strptime(raw_month, "%Y-%m")
+            # Ensure exact YYYY-MM format (reject e.g. '2026-1')
+            if parsed.strftime("%Y-%m") != raw_month:
+                raise ValueError("Invalid YYYY-MM format")
+            selected_dt = parsed.replace(day=1)
+        except ValueError:
+            was_invalid = True
+            selected_dt = now.replace(day=1)
+
+    selected_month = selected_dt.strftime("%Y-%m")
+    month_start = selected_dt.strftime("%Y-%m-%d")
+
+    if selected_dt.month == 12:
+        next_month_dt = selected_dt.replace(year=selected_dt.year + 1, month=1, day=1)
+    else:
+        next_month_dt = selected_dt.replace(month=selected_dt.month + 1, day=1)
+    next_month_start = next_month_dt.strftime("%Y-%m-%d")
+
+    if was_invalid:
+        selected_month = fallback_month
+
+    return selected_month, month_start, next_month_start, was_invalid
+
+
+@app.route("/manager/report")
+@role_required("Health Service Manager")
+def manager_report():
+    """Display aggregate monthly clinic statistics and prescribed drug summary."""
+    raw_month = request.args.get("month", "").strip()
+    selected_month, month_start, next_month_start, was_invalid = parse_month_range(raw_month)
+
+    if was_invalid:
+        flash("Invalid month format. Showing the current month instead.", "warning")
+
+    conn = get_db_connection()
+
+    # Aggregate statistics per clinic (monthly columns use >= month_start AND < next_month_start)
+    clinic_rows = conn.execute(
+        """
+        SELECT
+            c.id,
+            c.name AS clinic_name,
+            (
+                SELECT COUNT(DISTINCT v.patient_id)
+                FROM visits v
+                JOIN patients p ON v.patient_id = p.id
+                WHERE p.clinic_id = c.id
+                  AND v.date >= ? AND v.date < ?
+            ) AS patients_treated,
+            (
+                SELECT COUNT(*)
+                FROM patients p
+                WHERE p.clinic_id = c.id
+                  AND p.registered_date >= ? AND p.registered_date < ?
+            ) AS new_patients,
+            (
+                SELECT COUNT(*)
+                FROM patients p
+                WHERE p.clinic_id = c.id
+                  AND p.discharge_date IS NOT NULL
+                  AND p.discharge_date >= ? AND p.discharge_date < ?
+            ) AS discharged_patients,
+            (
+                SELECT COUNT(*)
+                FROM prescriptions rx
+                JOIN patients p ON rx.patient_id = p.id
+                WHERE p.clinic_id = c.id
+                  AND rx.date >= ? AND rx.date < ?
+            ) AS prescriptions_issued,
+            (
+                SELECT COALESCE(SUM(rx.cost), 0)
+                FROM prescriptions rx
+                JOIN patients p ON rx.patient_id = p.id
+                WHERE p.clinic_id = c.id
+                  AND rx.date >= ? AND rx.date < ?
+            ) AS prescription_cost,
+            (
+                SELECT COUNT(*)
+                FROM patients p
+                WHERE p.clinic_id = c.id
+                  AND p.is_sectioned = 1
+                  AND p.status != ?
+            ) AS currently_sectioned
+        FROM clinics c
+        ORDER BY c.name ASC
+        """,
+        (
+            month_start, next_month_start,
+            month_start, next_month_start,
+            month_start, next_month_start,
+            month_start, next_month_start,
+            month_start, next_month_start,
+            "Discharged",
+        ),
+    ).fetchall()
+
+    # Calculate Total row across all clinics
+    totals = {
+        "patients_treated": sum(row["patients_treated"] for row in clinic_rows),
+        "new_patients": sum(row["new_patients"] for row in clinic_rows),
+        "discharged_patients": sum(row["discharged_patients"] for row in clinic_rows),
+        "prescriptions_issued": sum(row["prescriptions_issued"] for row in clinic_rows),
+        "prescription_cost": sum(row["prescription_cost"] for row in clinic_rows),
+        "currently_sectioned": sum(row["currently_sectioned"] for row in clinic_rows),
+    }
+
+    # Second table: Drugs prescribed this month, sorted by total cost descending
+    drug_rows = conn.execute(
+        """
+        SELECT
+            drug,
+            COUNT(*) AS times_prescribed,
+            COALESCE(SUM(cost), 0) AS total_cost
+        FROM prescriptions
+        WHERE date >= ? AND date < ?
+        GROUP BY drug
+        ORDER BY total_cost DESC, drug ASC
+        """,
+        (month_start, next_month_start),
+    ).fetchall()
+
+    conn.close()
+
+    return render_template(
+        "manager/report.html",
+        selected_month=selected_month,
+        clinic_rows=clinic_rows,
+        totals=totals,
+        drug_rows=drug_rows,
+    )
 
 
 if __name__ == "__main__":

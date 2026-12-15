@@ -81,6 +81,19 @@
                             </a>
                         </li>
                     </ul>
+                {% elif session.get("user_role") == "Health Service Manager" %}
+                    <ul class="navbar-nav me-auto">
+                        <li class="nav-item">
+                            <a class="nav-link" href="{{ url_for('manager_dashboard') }}">
+                                Dashboard
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="{{ url_for('manager_report') }}">
+                                Monthly Report
+                            </a>
+                        </li>
+                    </ul>
                 {% endif %}
 
                 <ul class="navbar-nav ms-auto align-items-lg-center gap-2">

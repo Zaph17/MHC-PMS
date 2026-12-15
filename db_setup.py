@@ -49,6 +49,8 @@ def create_tables(cursor):
             clinic_id INTEGER,
             is_sectioned INTEGER NOT NULL DEFAULT 0,
             status TEXT NOT NULL DEFAULT 'Active',
+            registered_date TEXT NOT NULL,
+            discharge_date TEXT,
             FOREIGN KEY (clinic_id) REFERENCES clinics(id)
         )
     """)
@@ -118,18 +120,41 @@ def insert_dummy_data(cursor):
     ]
     cursor.executemany("INSERT INTO clinics (name) VALUES (?)", clinics)
 
+    # Helper to format relative dates/times so upcoming & past data stay accurate
+    now = datetime.now()
+    curr_month_start = now.replace(day=1)
+    prev_month_last = curr_month_start - timedelta(days=1)
+    two_months_ago_last = prev_month_last.replace(day=1) - timedelta(days=1)
+
+    curr_month_01 = curr_month_start.strftime("%Y-%m-%d")
+    prev_month_12 = prev_month_last.replace(day=12).strftime("%Y-%m-%d")
+    prev_month_15 = prev_month_last.replace(day=15).strftime("%Y-%m-%d")
+    prev_month_18 = prev_month_last.replace(day=18).strftime("%Y-%m-%d")
+    prev_month_20 = prev_month_last.replace(day=20).strftime("%Y-%m-%d")
+    two_months_ago_10 = two_months_ago_last.replace(day=10).strftime("%Y-%m-%d")
+
+    def dt_offset(days, hour=10, minute=0):
+        target = (now + timedelta(days=days)).replace(hour=hour, minute=minute, second=0, microsecond=0)
+        return target.strftime("%Y-%m-%d %H:%M")
+
+    def date_offset(days):
+        return (now + timedelta(days=days)).strftime("%Y-%m-%d")
+
     # --- 2. Insert 5 Sample Patients ---
+    # Spread registered_date across the last 3 months; Discharged patient has discharge_date last month
     patients = [
-        ("Alice Jones", "1992-04-15", "Female", "555-0101", 1, 0, "Active"),
-        ("Brian Miller", "1985-11-02", "Male", "555-0102", 1, 1, "Under Observation"),
-        ("Clara Chen", "1998-07-23", "Female", "555-0103", 2, 0, "Active"),
-        ("David Patel", "1976-01-30", "Male", "555-0104", 2, 0, "Active"),
-        ("Eva Kowalski", "2001-09-12", "Female", "555-0105", 1, 0, "Discharged"),
+        ("Alice Jones", "1992-04-15", "Female", "555-0101", 1, 0, "Active", two_months_ago_10, None),
+        ("Brian Miller", "1985-11-02", "Male", "555-0102", 1, 1, "Under Observation", prev_month_15, None),
+        ("Clara Chen", "1998-07-23", "Female", "555-0103", 2, 0, "Active", curr_month_01, None),
+        ("David Patel", "1976-01-30", "Male", "555-0104", 2, 0, "Active", two_months_ago_10, None),
+        ("Eva Kowalski", "2001-09-12", "Female", "555-0105", 1, 0, "Discharged", two_months_ago_10, prev_month_20),
     ]
     cursor.executemany(
         """
-        INSERT INTO patients (name, dob, gender, contact, clinic_id, is_sectioned, status)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO patients (
+            name, dob, gender, contact, clinic_id, is_sectioned, status, registered_date, discharge_date
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         patients,
     )
@@ -150,16 +175,6 @@ def insert_dummy_data(cursor):
         """,
         sample_users,
     )
-
-    # Helper to format relative dates/times so upcoming & past data stay accurate
-    now = datetime.now()
-
-    def dt_offset(days, hour=10, minute=0):
-        target = (now + timedelta(days=days)).replace(hour=hour, minute=minute, second=0, microsecond=0)
-        return target.strftime("%Y-%m-%d %H:%M")
-
-    def date_offset(days):
-        return (now + timedelta(days=days)).strftime("%Y-%m-%d")
 
     # --- 4. Insert 8 Sample Appointments ---
     # Doctor user 'dr_smith' has id = 2
@@ -183,12 +198,15 @@ def insert_dummy_data(cursor):
         sample_appointments,
     )
 
-    # --- 5. Insert 3 Sample Visits ---
+    # --- 5. Insert Sample Visits (current month + previous month) ---
     # David Patel's last visit was 45 days ago (over 30 days)
+    # Brian Miller still has 0 visits (triggers monitoring alert)
     sample_visits = [
         (1, 2, date_offset(-10), "Generalized Anxiety", "Responding well to initial therapy."),
         (3, 2, date_offset(-5), "Mild Depression", "Follow-up scheduled; sleep improving."),
         (4, 2, date_offset(-45), "Panic Disorder", "Reviewed breathing techniques; monitor progress."),
+        (1, 2, prev_month_12, "Generalized Anxiety", "Initial assessment and care plan."),
+        (5, 2, prev_month_18, "Adjustment Disorder", "Completed treatment; ready for discharge."),
     ]
     cursor.executemany(
         """
@@ -198,11 +216,14 @@ def insert_dummy_data(cursor):
         sample_visits,
     )
 
-    # --- 6. Insert 3 Sample Prescriptions ---
+    # --- 6. Insert Sample Prescriptions (current month + previous month) ---
     sample_prescriptions = [
         (1, "Sertraline", "50mg once daily", 18.50, date_offset(-10)),
         (3, "Fluoxetine", "20mg once daily", 14.00, date_offset(-5)),
         (4, "Lorazepam", "1mg as needed", 22.75, date_offset(-45)),
+        (1, "Sertraline", "50mg once daily", 18.50, prev_month_12),
+        (5, "Citalopram", "20mg once daily", 16.25, prev_month_18),
+        (3, "Fluoxetine", "20mg once daily", 14.00, prev_month_20),
     ]
     cursor.executemany(
         """
@@ -228,7 +249,7 @@ def setup_database():
 
     print(f"Database created successfully at: {DB_PATH}")
     print(
-        "Seeded: 2 clinics, 5 patients, 4 users, 8 appointments, 3 visits, and 3 prescriptions."
+        "Seeded: 2 clinics, 5 patients, 4 users, 8 appointments, 5 visits, and 6 prescriptions."
     )
 
 
