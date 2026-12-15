@@ -11,6 +11,7 @@ Run this file after running db_setup.py:
 
 import math
 import os
+import secrets
 import sqlite3
 from datetime import datetime, timedelta
 from functools import wraps
@@ -29,7 +30,15 @@ app = Flask(__name__)
 
 # Secret key is required by Flask to sign session cookies securely.
 # In production, load this from an environment variable instead of hardcoding.
-app.secret_key = os.environ.get("SECRET_KEY", "dev-secret-key-change-in-production")
+app.secret_key = os.environ.get("SECRET_KEY") or secrets.token_hex(32)
+
+# Harden the session cookie. SECURE is only switched on when SECRET_KEY is set
+# (i.e. on the deployed HTTPS server) so local http://127.0.0.1 testing still works.
+app.config.update(
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_SECURE=bool(os.environ.get("SECRET_KEY")),
+)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.path.join(BASE_DIR, "mhc_pms.db")
@@ -1261,4 +1270,4 @@ if __name__ == "__main__":
     # Remind the developer if the database hasn't been created yet
     if not os.path.exists(DB_PATH):
         print("Warning: mhc_pms.db not found. Run 'python db_setup.py' first.")
-    app.run(debug=True)
+    app.run(debug=os.environ.get("FLASK_DEBUG") == "1")

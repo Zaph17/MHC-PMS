@@ -9,6 +9,7 @@ Run this script once before starting the Flask app:
 """
 
 import os
+import sys
 import sqlite3
 from datetime import datetime, timedelta
 from werkzeug.security import generate_password_hash
@@ -16,6 +17,9 @@ from werkzeug.security import generate_password_hash
 # Save the SQLite database file in the same folder as this script
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.path.join(BASE_DIR, "mhc_pms.db")
+
+# Password given to the 4 demo accounts. Set SEED_PASSWORD when deploying.
+SEED_PASSWORD = os.environ.get("SEED_PASSWORD", "password123")
 
 
 def create_tables(cursor):
@@ -162,11 +166,11 @@ def insert_dummy_data(cursor):
     # --- 3. Insert 1 User per Role (with hashed passwords) ---
     # Using generate_password_hash() so plain-text passwords are never stored
     sample_users = [
-        ("receptionist", "Receptionist", generate_password_hash("password123"), None),
-        ("dr_smith", "Doctor", generate_password_hash("password123"), None),
-        ("manager", "Health Service Manager", generate_password_hash("password123"), None),
+        ("receptionist", "Receptionist", generate_password_hash(SEED_PASSWORD), None),
+        ("dr_smith", "Doctor", generate_password_hash(SEED_PASSWORD), None),
+        ("manager", "Health Service Manager", generate_password_hash(SEED_PASSWORD), None),
         # Patient user is linked to Patient #1 (Alice Jones)
-        ("alice_jones", "Patient", generate_password_hash("password123"), 1),
+        ("alice_jones", "Patient", generate_password_hash(SEED_PASSWORD), 1),
     ]
     cursor.executemany(
         """
@@ -254,4 +258,12 @@ def setup_database():
 
 
 if __name__ == "__main__":
+    # This script DROPS every table. Refuse to overwrite an existing database
+    # unless the person running it explicitly passes --force.
+    if os.path.exists(DB_PATH) and "--force" not in sys.argv:
+        print("mhc_pms.db already exists. Running this would erase all data.")
+        print("Re-run with:  python db_setup.py --force   if you really want a reset.")
+        sys.exit(1)
+    if SEED_PASSWORD == "password123":
+        print("Warning: using the default demo password. Set SEED_PASSWORD before deploying.")
     setup_database()

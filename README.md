@@ -31,7 +31,7 @@ A patient who is not Discharged is flagged when either rule applies:
 
 ## Demo accounts
 
-All demo accounts use the password `password123`.
+All demo accounts use the password set in the `SEED_PASSWORD` environment variable when you run `db_setup.py` (default for local testing: `password123`).
 
 | Role | Username |
 |---|---|
