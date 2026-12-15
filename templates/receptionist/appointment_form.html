@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+
+{% block title %}Book Appointment - MHC-PMS{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-lg-6">
+        <div class="card shadow-sm">
+            <div class="card-body p-4">
+                <h1 class="h4 mb-1">Book Appointment</h1>
+                <p class="text-muted small mb-4">
+                    Only non-discharged patients can be scheduled. New appointments start as <strong>Scheduled</strong>.
+                </p>
+
+                <form method="POST" action="{{ url_for('receptionist_new_appointment') }}">
+                    <div class="mb-3">
+                        <label for="patient_id" class="form-label">Patient</label>
+                        <select class="form-select" id="patient_id" name="patient_id" required>
+                            <option value="">-- Select Patient --</option>
+                            {% for patient in patients %}
+                                <option
+                                    value="{{ patient['id'] }}"
+                                    {% if form_data["patient_id"] == patient["id"]|string %}selected{% endif %}
+                                >
+                                    {{ patient["name"] }} ({{ patient["status"] }})
+                                </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="doctor_id" class="form-label">Doctor</label>
+                        <select class="form-select" id="doctor_id" name="doctor_id" required>
+                            <option value="">-- Select Doctor --</option>
+                            {% for doctor in doctors %}
+                                <option
+                                    value="{{ doctor['id'] }}"
+                                    {% if form_data["doctor_id"] == doctor["id"]|string %}selected{% endif %}
+                                >
+                                    {{ doctor["name"] }}
+                                </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <div class="mb-4">
+                        <label for="datetime" class="form-label">Date &amp; Time</label>
+                        <input
+                            type="datetime-local"
+                            class="form-control"
+                            id="datetime"
+                            name="datetime"
+                            value="{{ form_data['datetime'] }}"
+                            min="{{ min_datetime }}"
+                            required
+                        >
+                        <div class="form-text">Appointments must be scheduled in the future.</div>
+                    </div>
+
+                    <div class="d-flex justify-content-between">
+                        <a href="{{ url_for('receptionist_appointments') }}" class="btn btn-outline-secondary">
+                            Cancel
+                        </a>
+                        <button type="submit" class="btn btn-primary">
+                            Book Appointment
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

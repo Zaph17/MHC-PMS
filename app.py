@@ -45,6 +45,10 @@ ROLE_DASHBOARDS = {
 ALLOWED_GENDERS = ("Female", "Male", "Other")
 ALLOWED_PATIENT_STATUSES = ("Active", "Under Observation", "Discharged")
 
+# Exact allowed appointment status values
+ALLOWED_APPOINTMENT_STATUSES = ("Scheduled", "Completed", "Missed", "Cancelled")
+RECEPTIONIST_STATUS_ACTIONS = ("Completed", "Missed", "Cancelled")
+
 
 def get_db_connection():
     """Open a connection to the SQLite database with dict-like row access."""
@@ -431,6 +435,222 @@ def receptionist_edit_patient(patient_id):
         clinics=clinics,
         genders=ALLOWED_GENDERS,
         statuses=ALLOWED_PATIENT_STATUSES,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Receptionist Features: Appointments List, Book, and Update Status
+# ---------------------------------------------------------------------------
+
+def parse_appointment_datetime(raw_value):
+    """
+    Parse an HTML datetime-local string ('YYYY-MM-DDTHH:MM') or
+    'YYYY-MM-DD HH:MM' into a datetime object. Returns None if invalid.
+    """
+    for fmt in ("%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M"):
+        try:
+            return datetime.strptime(raw_value, fmt)
+        except ValueError:
+            continue
+    return None
+
+
+@app.route("/receptionist/appointments")
+@role_required("Receptionist")
+def receptionist_appointments():
+    """Display all appointments with buttons to update their status."""
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M")
+
+    conn = get_db_connection()
+    appointments = conn.execute(
+        """
+        SELECT
+            appointments.id,
+            appointments.datetime,
+            appointments.status,
+            patients.name AS patient_name,
+            users.name AS doctor_name
+        FROM appointments
+        JOIN patients ON appointments.patient_id = patients.id
+        JOIN users ON appointments.doctor_id = users.id
+        ORDER BY
+            CASE WHEN appointments.datetime >= ? THEN 0 ELSE 1 END ASC,
+            CASE WHEN appointments.datetime >= ? THEN appointments.datetime END ASC,
+            appointments.datetime DESC
+        """,
+        (now_str, now_str),
+    ).fetchall()
+    conn.close()
+
+    return render_template(
+        "receptionist/appointments.html",
+        appointments=appointments,
+        status_actions=RECEPTIONIST_STATUS_ACTIONS,
+    )
+
+
+@app.route("/receptionist/appointments/new", methods=["GET", "POST"])
+@role_required("Receptionist")
+def receptionist_new_appointment():
+    """Display and process the Book Appointment form."""
+    conn = get_db_connection()
+    # Only non-Discharged patients can be booked for an appointment
+    patients = conn.execute(
+        """
+        SELECT id, name, status
+        FROM patients
+        WHERE status != 'Discharged'
+        ORDER BY name ASC
+        """
+    ).fetchall()
+    # Only users with role 'Doctor' appear in the doctor dropdown
+    doctors = conn.execute(
+        """
+        SELECT id, name
+        FROM users
+        WHERE role = 'Doctor'
+        ORDER BY name ASC
+        """
+    ).fetchall()
+
+    form_data = {
+        "patient_id": "",
+        "doctor_id": "",
+        "datetime": "",
+    }
+
+    if request.method == "POST":
+        patient_id_raw = request.form.get("patient_id", "").strip()
+        doctor_id_raw = request.form.get("doctor_id", "").strip()
+        datetime_raw = request.form.get("datetime", "").strip()
+
+        form_data = {
+            "patient_id": patient_id_raw,
+            "doctor_id": doctor_id_raw,
+            "datetime": datetime_raw,
+        }
+
+        errors = []
+        valid_patient_ids = {str(p["id"]) for p in patients}
+        valid_doctor_ids = {str(d["id"]) for d in doctors}
+
+        if patient_id_raw not in valid_patient_ids:
+            errors.append("Please select a valid active patient.")
+
+        if doctor_id_raw not in valid_doctor_ids:
+            errors.append("Please select a valid doctor.")
+
+        appt_dt = None
+        if not datetime_raw:
+            errors.append("Appointment date and time are required.")
+        else:
+            appt_dt = parse_appointment_datetime(datetime_raw)
+            if appt_dt is None:
+                errors.append("Please enter a valid date and time.")
+            elif appt_dt <= datetime.now():
+                errors.append("Appointment date and time cannot be in the past.")
+
+        if errors:
+            for error in errors:
+                flash(error, "danger")
+        else:
+            # Always set initial status to 'Scheduled'
+            conn.execute(
+                """
+                INSERT INTO appointments (patient_id, doctor_id, datetime, status)
+                VALUES (?, ?, ?, 'Scheduled')
+                """,
+                (
+                    int(patient_id_raw),
+                    int(doctor_id_raw),
+                    appt_dt.strftime("%Y-%m-%d %H:%M"),
+                ),
+            )
+            conn.commit()
+            conn.close()
+            flash("Appointment booked successfully.", "success")
+            return redirect(url_for("receptionist_appointments"))
+
+    conn.close()
+    # Minimum datetime for the HTML input (helpful UI hint alongside server check)
+    min_datetime = datetime.now().strftime("%Y-%m-%dT%H:%M")
+    return render_template(
+        "receptionist/appointment_form.html",
+        patients=patients,
+        doctors=doctors,
+        form_data=form_data,
+        min_datetime=min_datetime,
+    )
+
+
+@app.route("/receptionist/appointments/<int:appointment_id>/status", methods=["POST"])
+@role_required("Receptionist")
+def receptionist_update_appointment_status(appointment_id):
+    """Mark an appointment as Completed, Missed, or Cancelled."""
+    new_status = request.form.get("status", "").strip()
+    if new_status not in RECEPTIONIST_STATUS_ACTIONS:
+        flash("Invalid appointment status.", "danger")
+        return redirect(url_for("receptionist_appointments"))
+
+    conn = get_db_connection()
+    appointment = conn.execute(
+        "SELECT id FROM appointments WHERE id = ?",
+        (appointment_id,),
+    ).fetchone()
+
+    if appointment is None:
+        conn.close()
+        flash("Appointment not found.", "warning")
+        return redirect(url_for("receptionist_appointments"))
+
+    conn.execute(
+        "UPDATE appointments SET status = ? WHERE id = ?",
+        (new_status, appointment_id),
+    )
+    conn.commit()
+    conn.close()
+
+    flash(f"Appointment #{appointment_id} marked as {new_status}.", "success")
+    return redirect(url_for("receptionist_appointments"))
+
+
+# ---------------------------------------------------------------------------
+# Doctor Features: My Appointments (Read-Only, Upcoming First)
+# ---------------------------------------------------------------------------
+
+@app.route("/doctor/appointments")
+@role_required("Doctor")
+def doctor_appointments():
+    """Display only the logged-in doctor's appointments, upcoming first."""
+    doctor_id = session["user_id"]
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M")
+
+    conn = get_db_connection()
+    appointments = conn.execute(
+        """
+        SELECT
+            appointments.id,
+            appointments.datetime,
+            appointments.status,
+            patients.name AS patient_name,
+            clinics.name AS clinic_name
+        FROM appointments
+        JOIN patients ON appointments.patient_id = patients.id
+        LEFT JOIN clinics ON patients.clinic_id = clinics.id
+        WHERE appointments.doctor_id = ?
+        ORDER BY
+            CASE WHEN appointments.datetime >= ? THEN 0 ELSE 1 END ASC,
+            CASE WHEN appointments.datetime >= ? THEN appointments.datetime END ASC,
+            appointments.datetime DESC
+        """,
+        (doctor_id, now_str, now_str),
+    ).fetchall()
+    conn.close()
+
+    return render_template(
+        "doctor/appointments.html",
+        appointments=appointments,
+        now_str=now_str,
     )
 
 

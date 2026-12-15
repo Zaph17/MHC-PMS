@@ -52,6 +52,29 @@
                                 Register Patient
                             </a>
                         </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="{{ url_for('receptionist_appointments') }}">
+                                Appointments
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="{{ url_for('receptionist_new_appointment') }}">
+                                Book Appointment
+                            </a>
+                        </li>
+                    </ul>
+                {% elif session.get("user_role") == "Doctor" %}
+                    <ul class="navbar-nav me-auto">
+                        <li class="nav-item">
+                            <a class="nav-link" href="{{ url_for('doctor_dashboard') }}">
+                                Dashboard
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="{{ url_for('doctor_appointments') }}">
+                                My Appointments
+                            </a>
+                        </li>
                     </ul>
                 {% endif %}
 

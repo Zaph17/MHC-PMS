@@ -10,6 +10,7 @@ Run this script once before starting the Flask app:
 
 import os
 import sqlite3
+from datetime import datetime, timedelta
 from werkzeug.security import generate_password_hash
 
 # Save the SQLite database file in the same folder as this script
@@ -150,6 +151,67 @@ def insert_dummy_data(cursor):
         sample_users,
     )
 
+    # Helper to format relative dates/times so upcoming & past data stay accurate
+    now = datetime.now()
+
+    def dt_offset(days, hour=10, minute=0):
+        target = (now + timedelta(days=days)).replace(hour=hour, minute=minute, second=0, microsecond=0)
+        return target.strftime("%Y-%m-%d %H:%M")
+
+    def date_offset(days):
+        return (now + timedelta(days=days)).strftime("%Y-%m-%d")
+
+    # --- 4. Insert 8 Sample Appointments ---
+    # Doctor user 'dr_smith' has id = 2
+    # Brian Miller (patient_id = 2) has 2 Missed appointments
+    # David Patel (patient_id = 4) has no visit/completed appointment in over 30 days
+    sample_appointments = [
+        (1, 2, dt_offset(1, 9, 30), "Scheduled"),     # Alice Jones - upcoming
+        (2, 2, dt_offset(-20, 11, 0), "Missed"),       # Brian Miller - Missed #1
+        (2, 2, dt_offset(-8, 14, 0), "Missed"),        # Brian Miller - Missed #2
+        (2, 2, dt_offset(3, 10, 0), "Scheduled"),      # Brian Miller - upcoming
+        (3, 2, dt_offset(-5, 15, 0), "Completed"),     # Clara Chen - recent completed
+        (3, 2, dt_offset(5, 11, 30), "Scheduled"),     # Clara Chen - upcoming
+        (4, 2, dt_offset(-45, 10, 0), "Completed"),    # David Patel - >30 days ago
+        (1, 2, dt_offset(-12, 16, 0), "Cancelled"),    # Alice Jones - cancelled
+    ]
+    cursor.executemany(
+        """
+        INSERT INTO appointments (patient_id, doctor_id, datetime, status)
+        VALUES (?, ?, ?, ?)
+        """,
+        sample_appointments,
+    )
+
+    # --- 5. Insert 3 Sample Visits ---
+    # David Patel's last visit was 45 days ago (over 30 days)
+    sample_visits = [
+        (1, 2, date_offset(-10), "Generalized Anxiety", "Responding well to initial therapy."),
+        (3, 2, date_offset(-5), "Mild Depression", "Follow-up scheduled; sleep improving."),
+        (4, 2, date_offset(-45), "Panic Disorder", "Reviewed breathing techniques; monitor progress."),
+    ]
+    cursor.executemany(
+        """
+        INSERT INTO visits (patient_id, doctor_id, date, diagnosis, notes)
+        VALUES (?, ?, ?, ?, ?)
+        """,
+        sample_visits,
+    )
+
+    # --- 6. Insert 3 Sample Prescriptions ---
+    sample_prescriptions = [
+        (1, "Sertraline", "50mg once daily", 18.50, date_offset(-10)),
+        (3, "Fluoxetine", "20mg once daily", 14.00, date_offset(-5)),
+        (4, "Lorazepam", "1mg as needed", 22.75, date_offset(-45)),
+    ]
+    cursor.executemany(
+        """
+        INSERT INTO prescriptions (patient_id, drug, dose, cost, date)
+        VALUES (?, ?, ?, ?, ?)
+        """,
+        sample_prescriptions,
+    )
+
 
 def setup_database():
     """Connect to SQLite, create tables, and seed dummy data."""
@@ -165,7 +227,9 @@ def setup_database():
     conn.close()
 
     print(f"Database created successfully at: {DB_PATH}")
-    print("Seeded: 2 clinics, 5 sample patients, and 4 users (1 per role).")
+    print(
+        "Seeded: 2 clinics, 5 patients, 4 users, 8 appointments, 3 visits, and 3 prescriptions."
+    )
 
 
 if __name__ == "__main__":

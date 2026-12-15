@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+
+{% block title %}My Appointments - MHC-PMS{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <div>
+        <h1 class="h3 mb-0">My Appointments</h1>
+        <p class="text-muted small mb-0">
+            Read-only schedule for <strong>{{ session.get("user_name") }}</strong> (upcoming appointments shown first).
+        </p>
+    </div>
+    <a href="{{ url_for('doctor_dashboard') }}" class="btn btn-outline-secondary btn-sm">
+        Back to Dashboard
+    </a>
+</div>
+
+<div class="card shadow-sm">
+    <div class="card-body p-0">
+        {% if appointments %}
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>ID</th>
+                            <th>Patient</th>
+                            <th>Clinic</th>
+                            <th>Date &amp; Time</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for appt in appointments %}
+                            <tr>
+                                <td>#{{ appt["id"] }}</td>
+                                <td class="fw-semibold">{{ appt["patient_name"] }}</td>
+                                <td>{{ appt["clinic_name"] or "Unassigned" }}</td>
+                                <td>
+                                    {{ appt["datetime"] }}
+                                    {% if appt["datetime"] >= now_str and appt["status"] == "Scheduled" %}
+                                        <span class="badge bg-info text-dark ms-1">Upcoming</span>
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    {% if appt["status"] == "Scheduled" %}
+                                        <span class="badge bg-primary">Scheduled</span>
+                                    {% elif appt["status"] == "Completed" %}
+                                        <span class="badge bg-success">Completed</span>
+                                    {% elif appt["status"] == "Missed" %}
+                                        <span class="badge bg-danger">Missed</span>
+                                    {% else %}
+                                        <span class="badge bg-secondary">{{ appt["status"] }}</span>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <div class="p-4 text-center text-muted">
+                You have no appointments assigned.
+            </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
